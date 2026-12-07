@@ -72,8 +72,7 @@
     knownAckedIds: new Set(),
     hasLoadedInitialState: false,
     pollTimer: null,
-    ringMutedForCallId: null,
-    repeatTimer: null,
+    audioUnlocked: false,
     wakeLock: null,
     shareMode: 'caller',
   };
@@ -102,12 +101,12 @@
     incomingMessage: document.getElementById('incomingMessage'),
     ackBtn: document.getElementById('ackBtn'),
     ackLaterBtn: document.getElementById('ackLaterBtn'),
-    muteRingBtn: document.getElementById('muteRingBtn'),
     sseStatusPill: document.getElementById('sseStatusPill'),
     pushStatusPill: document.getElementById('pushStatusPill'),
     deviceNameInput: document.getElementById('deviceNameInput'),
     togglePushBtn: document.getElementById('togglePushBtn'),
     testRingBtn: document.getElementById('testRingBtn'),
+    audioUnlockBtn: document.getElementById('audioUnlockBtn'),
     iosHintBox: document.getElementById('iosHintBox'),
     storageHintBox: document.getElementById('storageHintBox'),
     insecureHintBox: document.getElementById('insecureHintBox'),
@@ -136,24 +135,62 @@
   // Web Audio Synthesizer (Warm Service Bell)
   let audioCtx = null;
 
+  function updateAudioUnlockPrompt() {
+    if (!el.audioUnlockBtn) return;
+    const isRunning = audioCtx && audioCtx.state === 'running';
+    state.audioUnlocked = Boolean(isRunning);
+    el.audioUnlockBtn.hidden = !(state.soundEnabled && !state.audioUnlocked);
+  }
+
   function ensureAudioContext() {
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
     if (!AudioContextClass) return null;
     if (!audioCtx) {
       audioCtx = new AudioContextClass();
+      audioCtx.addEventListener('statechange', updateAudioUnlockPrompt);
     }
     if (audioCtx.state === 'suspended') {
-      audioCtx.resume().catch(() => {});
+      audioCtx.resume().then(updateAudioUnlockPrompt).catch(() => {});
+    } else {
+      updateAudioUnlockPrompt();
     }
     return audioCtx;
   }
 
   function unlockAudio() {
-    ensureAudioContext();
+    const ctx = ensureAudioContext();
+    if (ctx && ctx.state === 'running') {
+      document.removeEventListener('pointerdown', unlockAudio);
+      document.removeEventListener('keydown', unlockAudio);
+    }
   }
 
-  document.addEventListener('pointerdown', unlockAudio, { once: true, passive: true });
-  document.addEventListener('keydown', unlockAudio, { once: true, passive: true });
+  document.addEventListener('pointerdown', unlockAudio, { passive: true });
+  document.addEventListener('keydown', unlockAudio, { passive: true });
+
+  function strikeBellAt(ctx, master, startTime) {
+    // Classic brass desk bell harmonic partials
+    const partials = [
+      { freq: 1174.66, amp: 0.62, decay: 1.5 },
+      { freq: 2349.32, amp: 0.36, decay: 1.1 },
+      { freq: 3135.96, amp: 0.22, decay: 0.78 },
+      { freq: 4186.01, amp: 0.14, decay: 0.52 },
+    ];
+
+    partials.forEach((p) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(p.freq, startTime);
+      gain.gain.setValueAtTime(0.0001, startTime);
+      gain.gain.linearRampToValueAtTime(p.amp, startTime + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startTime + p.decay);
+      osc.connect(gain);
+      gain.connect(master);
+      osc.start(startTime);
+      osc.stop(startTime + p.decay + 0.05);
+    });
+  }
 
   function playServiceBell() {
     if (!state.soundEnabled) return;
@@ -162,30 +199,11 @@
 
     const now = ctx.currentTime;
     const master = ctx.createGain();
-    master.gain.setValueAtTime(0.45, now);
+    master.gain.setValueAtTime(0.85, now);
     master.connect(ctx.destination);
 
-    // Classic brass desk bell harmonic partials
-    const partials = [
-      { freq: 1174.66, amp: 0.55, decay: 1.45 },
-      { freq: 2349.32, amp: 0.32, decay: 1.05 },
-      { freq: 3135.96, amp: 0.18, decay: 0.72 },
-      { freq: 4186.01, amp: 0.11, decay: 0.48 },
-    ];
-
-    partials.forEach((p) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(p.freq, now);
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(p.amp, now + 0.008);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + p.decay);
-      osc.connect(gain);
-      gain.connect(master);
-      osc.start(now);
-      osc.stop(now + p.decay + 0.05);
-    });
+    // Single crisp brass service bell ("ดิ๊ง!") per tap
+    strikeBellAt(ctx, master, now);
   }
 
   function playTapSound() {
@@ -373,7 +391,6 @@
       }
     } else {
       el.incomingCallCard.hidden = true;
-      stopRepeatRing();
     }
 
     // Connection & push pills
@@ -415,6 +432,7 @@
     el.iosHintBox.hidden = !(platformInfo.isIOS && !isStandaloneMode());
     el.storageHintBox.hidden = state.storageMode !== 'tmp';
     el.insecureHintBox.hidden = window.isSecureContext;
+    updateAudioUnlockPrompt();
 
     // Devices list
     const onlineSet = new Set(state.onlineDeviceIds);
@@ -504,21 +522,13 @@
     renderReceiverSection();
   }
 
-  // Incoming alert loop
-  function stopRepeatRing() {
-    if (state.repeatTimer) {
-      clearTimeout(state.repeatTimer);
-      state.repeatTimer = null;
-    }
-  }
-
+  // Incoming alert (1 chime per call, real-time 1:1 with taps)
   function triggerIncomingAlert(call) {
     if (!call || call.status !== 'ringing') return;
-    if (state.ringMutedForCallId === call.id) return;
 
     playServiceBell();
     if (navigator.vibrate) {
-      navigator.vibrate([220, 100, 220, 100, 320]);
+      navigator.vibrate([220, 90, 220]);
     }
 
     // Fallback browser Notification if tab is hidden and Push isn't subscribed
@@ -532,20 +542,13 @@
         new Notification('🔔 เรียกทนาย!', {
           body: call.message ? `${call.callerName}: ${call.message}` : `${call.callerName} กดกริ่งเรียกคุณอยู่`,
           icon: '/icons/icon-192.png',
-          tag: 'lawyer-bell-call',
+          tag: `lawyer-bell-${call.id}`,
+          silent: false,
         });
       } catch {
         // Ignore on platforms that disallow window Notification constructor
       }
     }
-
-    stopRepeatRing();
-    state.repeatTimer = setTimeout(() => {
-      const stillRinging = state.calls.find((c) => c.id === call.id && c.status === 'ringing');
-      if (stillRinging && state.ringMutedForCallId !== call.id) {
-        playServiceBell();
-      }
-    }, 3200);
   }
 
   // Realtime Sync (SSE for local/Node servers, Smart Polling for Vercel Serverless)
@@ -579,14 +582,17 @@
 
       const nextCalls = Array.isArray(data.calls) ? data.calls : [];
       if (state.hasLoadedInitialState) {
-        const newRinging = nextCalls.find(
+        const newRingings = nextCalls.filter(
           (c) => c.status === 'ringing' && !state.knownRingingIds.has(c.id)
         );
-        if (newRinging) {
-          state.ringMutedForCallId = null;
-          if (state.role === 'receiver') {
-            triggerIncomingAlert(newRinging);
-          }
+        if (newRingings.length > 0 && state.role === 'receiver') {
+          newRingings.slice().reverse().forEach((call, idx) => {
+            if (idx === 0) {
+              triggerIncomingAlert(call);
+            } else {
+              setTimeout(() => triggerIncomingAlert(call), idx * 240);
+            }
+          });
         }
 
         if (
@@ -625,7 +631,8 @@
   function scheduleNextPoll() {
     stopPolling();
     if (state.realtimeMode !== 'poll') return;
-    const delay = document.hidden ? 10000 : 2500;
+    const hasRinging = state.calls.some((c) => c.status === 'ringing');
+    const delay = document.hidden ? 30000 : hasRinging ? 2000 : 5000;
     state.pollTimer = setTimeout(async () => {
       await fetchStateSnapshot();
       scheduleNextPoll();
@@ -702,7 +709,9 @@
     es.addEventListener('call', (ev) => {
       const data = JSON.parse(ev.data);
       state.calls = data.calls || state.calls;
-      state.ringMutedForCallId = null;
+      if (data.call && data.call.id) {
+        state.knownRingingIds.add(data.call.id);
+      }
       renderAll();
       if (state.role === 'receiver') {
         triggerIncomingAlert(data.call);
@@ -712,7 +721,6 @@
     es.addEventListener('call_ack', (ev) => {
       const data = JSON.parse(ev.data);
       state.calls = data.calls || state.calls;
-      stopRepeatRing();
       renderAll();
       if (state.role === 'caller' && data.call && data.call.id === state.lastCallerCallId) {
         playAckSound();
@@ -782,7 +790,7 @@
       setTimeout(() => {
         el.ringButton.classList.remove('is-pressed', 'is-ringing');
         el.ringButton.disabled = false;
-      }, 650);
+      }, 220);
     }
   }
 
@@ -790,7 +798,6 @@
     const ringingCall = state.calls.find((c) => c.status === 'ringing');
     if (!ringingCall) return;
 
-    stopRepeatRing();
     try {
       const res = await fetch(`/api/calls/${encodeURIComponent(ringingCall.id)}/ack`, {
         method: 'POST',
@@ -1053,12 +1060,6 @@
 
   el.ackBtn.addEventListener('click', () => acknowledgeCall('รับทราบแล้ว กำลังไปครับ!'));
   el.ackLaterBtn.addEventListener('click', () => acknowledgeCall('รับทราบ รอสักครู่ประมาณ 2 นาทีครับ'));
-  el.muteRingBtn.addEventListener('click', () => {
-    const ringing = state.calls.find((c) => c.status === 'ringing');
-    if (ringing) state.ringMutedForCallId = ringing.id;
-    stopRepeatRing();
-    showToast('ปิดเสียงเรียกชั่วคราวแล้ว');
-  });
 
   el.deviceNameInput.value = state.deviceName;
   el.deviceNameInput.addEventListener('change', async () => {
@@ -1084,10 +1085,21 @@
 
   el.testRingBtn.addEventListener('click', testRing);
 
+  el.audioUnlockBtn.addEventListener('click', () => {
+    const ctx = ensureAudioContext();
+    if (ctx && ctx.state === 'suspended') {
+      ctx.resume().then(updateAudioUnlockPrompt).catch(() => {});
+    }
+    playTapSound();
+    updateAudioUnlockPrompt();
+    showToast('เปิดเสียงกริ่งอัตโนมัติพร้อมแล้ว!');
+  });
+
   el.soundToggle.checked = state.soundEnabled;
   el.soundToggle.addEventListener('change', () => {
     state.soundEnabled = el.soundToggle.checked;
     localStorage.setItem(STORAGE.soundEnabled, String(state.soundEnabled));
+    updateAudioUnlockPrompt();
   });
 
   if ('wakeLock' in navigator) {
@@ -1156,6 +1168,34 @@
       fetchStateSnapshot().then(() => scheduleNextPoll());
     }
   });
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      const msg = event.data;
+      if (!msg || msg.type !== 'PUSH_CALL' || !msg.payload) return;
+      const payload = msg.payload;
+      if (payload.type === 'call' && payload.callId) {
+        state.knownRingingIds.add(payload.callId);
+        if (state.role === 'receiver') {
+          const syntheticCall = {
+            id: payload.callId,
+            callerName: payload.callerName || 'พ่อ / แม่',
+            message: payload.message || '',
+            createdAt: payload.createdAt || new Date().toISOString(),
+            status: 'ringing',
+          };
+          if (!state.calls.some((c) => c.id === payload.callId)) {
+            state.calls = [syntheticCall, ...state.calls];
+            renderAll();
+          }
+          triggerIncomingAlert(syntheticCall);
+        }
+        if (state.realtimeMode === 'poll') {
+          fetchStateSnapshot().then(() => scheduleNextPoll());
+        }
+      }
+    });
+  }
 
   // Boot
   (async () => {

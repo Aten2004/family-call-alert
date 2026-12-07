@@ -8,7 +8,7 @@ const push = require('./lib/push');
 
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const CALL_COOLDOWN_MS = 1500;
+const CALL_COOLDOWN_MS = 250;
 const IS_VERCEL = Boolean(process.env.VERCEL);
 
 const app = express();
@@ -284,25 +284,29 @@ app.delete('/api/subscriptions/:id', async (req, res) => {
 app.post('/api/call', async (req, res) => {
   try {
     const now = Date.now();
-    const lastCallAt = await store.getLastCallTime();
+    const [lastCallAt, subscriptions] = await Promise.all([
+      store.getLastCallTime(),
+      store.getSubscriptions(),
+      push.getPublicKey(),
+    ]);
+
     if (now - lastCallAt < CALL_COOLDOWN_MS) {
       return res.status(429).json({
         error: 'เพิ่งกดเรียกไปเมื่อสักครู่ รอ 1-2 วินาทีแล้วลองใหม่ครับ',
       });
     }
-    await store.setLastCallTime(now);
 
     const { callerName, message } = req.body || {};
-    const call = await store.addCall({ callerName, message });
-    const calls = await store.getCalls();
-
-    broadcast('call', { call, calls });
+    const [, call] = await Promise.all([
+      store.setLastCallTime(now),
+      store.addCall({ callerName, message }),
+    ]);
 
     const bodyText = call.message
       ? `${call.callerName}: ${call.message}`
       : `${call.callerName} กดกริ่งเรียกคุณอยู่`;
 
-    const pushResult = await push.sendPushToAll({
+    const pushPayload = {
       type: 'call',
       callId: call.id,
       title: '🔔 เรียกทนาย!',
@@ -311,13 +315,21 @@ app.post('/api/call', async (req, res) => {
       message: call.message,
       createdAt: call.createdAt,
       url: '/?mode=receiver',
-    });
+    };
 
-    if (pushResult.pruned > 0) {
-      const [devices, onlineDeviceIds] = await Promise.all([
-        store.getPublicSubscriptions(),
-        getCombinedOnlineReceiverIds(),
-      ]);
+    const sseBroadcastPromise =
+      sseClients.size > 0
+        ? store.getCalls().then((calls) => broadcast('call', { call, calls }))
+        : Promise.resolve();
+
+    const [pushResult, onlineDeviceIds] = await Promise.all([
+      push.sendToSubscriptions(subscriptions, pushPayload),
+      getCombinedOnlineReceiverIds(),
+      sseBroadcastPromise,
+    ]);
+
+    if (pushResult.pruned > 0 && sseClients.size > 0) {
+      const devices = await store.getPublicSubscriptions();
       broadcast('devices_updated', {
         devices,
         onlineReceiversCount: onlineDeviceIds.length,
@@ -325,7 +337,6 @@ app.post('/api/call', async (req, res) => {
       });
     }
 
-    const onlineDeviceIds = await getCombinedOnlineReceiverIds();
     return res.status(201).json({
       call,
       onlineReceiversCount: onlineDeviceIds.length,

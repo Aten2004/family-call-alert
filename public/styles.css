@@ -658,6 +658,30 @@ body {
   color: var(--accent-brass-bright);
 }
 
+.audio-unlock-btn {
+  width: 100%;
+  border: 1px solid rgba(229, 169, 76, 0.55);
+  background: rgba(229, 169, 76, 0.14);
+  color: var(--accent-brass-bright);
+  border-radius: var(--radius-sm);
+  padding: 11px 14px;
+  min-height: 44px;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+  transition: background 0.16s ease, transform 0.12s ease;
+}
+
+.audio-unlock-btn:hover {
+  background: rgba(229, 169, 76, 0.22);
+}
+
+.audio-unlock-btn:active {
+  transform: scale(0.99);
+}
+
 .toggle-grid {
   display: flex;
   flex-wrap: wrap;

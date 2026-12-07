@@ -18,13 +18,16 @@ self.addEventListener('push', (event) => {
 
   const title = payload.title || '🔔 เรียกทนาย!';
   const isCall = payload.type !== 'test';
+  const parsedTimestamp = payload.createdAt ? Date.parse(payload.createdAt) : Date.now();
   const options = {
     body: payload.body || 'มีคนกดกริ่งเรียกคุณอยู่',
     icon: '/icons/icon-192.png',
     badge: '/icons/icon-192.png',
-    tag: isCall ? 'lawyer-bell-call' : 'lawyer-bell-test',
+    tag: isCall ? `lawyer-bell-${payload.callId || Date.now()}` : 'lawyer-bell-test',
+    silent: false,
     renotify: true,
     requireInteraction: isCall,
+    timestamp: Number.isFinite(parsedTimestamp) ? parsedTimestamp : Date.now(),
     vibrate: [250, 120, 250, 120, 350],
     data: {
       callId: payload.callId || null,
@@ -38,7 +41,21 @@ self.addEventListener('push', (event) => {
       : [{ action: 'open', title: 'เปิดแอป' }],
   };
 
-  event.waitUntil(self.registration.showNotification(title, options));
+  const notifyClients = self.clients
+    .matchAll({ type: 'window', includeUncontrolled: true })
+    .then((clients) => {
+      clients.forEach((client) => {
+        try {
+          client.postMessage({ type: 'PUSH_CALL', payload });
+        } catch {
+          // Ignore client message failures
+        }
+      });
+    });
+
+  event.waitUntil(
+    Promise.all([self.registration.showNotification(title, options), notifyClients])
+  );
 });
 
 self.addEventListener('notificationclick', (event) => {
