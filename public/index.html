@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#16181F">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="เรียกทนาย">
+  <title>เรียกทนาย — กริ่งเรียกประจำบ้าน</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+  <link rel="apple-touch-icon" href="/icons/icon-180.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="top-bar">
+      <div class="brand">
+        <span class="brand-badge" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 4v2"/>
+            <path d="M9.5 4h5"/>
+            <path d="M5 16a7 7 0 0 1 14 0Z"/>
+            <path d="M3 16h18"/>
+            <path d="M4 19h16"/>
+          </svg>
+        </span>
+        <div class="brand-text">
+          <span class="brand-title">เรียกทนาย</span>
+          <span class="brand-sub">กริ่งเรียกประจำบ้าน</span>
+        </div>
+      </div>
+
+      <nav class="mode-switch" role="tablist" aria-label="สลับโหมดการใช้งาน">
+        <button type="button" id="tabCaller" class="mode-btn is-active" role="tab" aria-selected="true">
+          กดเรียก
+        </button>
+        <button type="button" id="tabReceiver" class="mode-btn" role="tab" aria-selected="false">
+          ฝั่งทนาย
+          <span id="receiverDot" class="tab-dot" hidden></span>
+        </button>
+      </nav>
+
+      <button type="button" id="shareBtn" class="icon-btn" title="แชร์ลิงก์ / QR Code" aria-label="แชร์ลิงก์และ QR Code">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="7" height="7" rx="1"/>
+          <rect x="14" y="3" width="7" height="7" rx="1"/>
+          <rect x="3" y="14" width="7" height="7" rx="1"/>
+          <path d="M14 14h3v3h-3z"/>
+          <path d="M20 14v3h-3"/>
+          <path d="M14 20h6"/>
+        </svg>
+        <span class="share-label">แชร์ลิงก์</span>
+      </button>
+    </header>
+
+    <main class="main-content">
+      <!-- CALLER VIEW -->
+      <section id="callerView" class="view-section" aria-label="หน้ากดเรียกทนาย">
+        <div class="caller-stage">
+          <div id="callerPresencePill" class="status-pill">
+            <span class="status-dot"></span>
+            <span id="callerPresenceText">กำลังเชื่อมต่อ...</span>
+          </div>
+
+          <div class="bell-wrapper">
+            <div id="bellPulse" class="bell-pulse" aria-hidden="true"></div>
+            <button type="button" id="ringButton" class="bell-button">
+              <span class="bell-icon" aria-hidden="true">
+                <svg viewBox="0 0 64 64" width="64" height="64" fill="none">
+                  <rect x="27" y="12" width="10" height="7" rx="3" fill="currentColor" opacity="0.85"/>
+                  <rect x="21" y="9" width="22" height="5" rx="2.5" fill="currentColor"/>
+                  <path d="M12 42C12 28.7 20.5 19 32 19C43.5 19 52 28.7 52 42H12Z" fill="currentColor"/>
+                  <rect x="9" y="42" width="46" height="5" rx="2.5" fill="currentColor" opacity="0.9"/>
+                  <rect x="7" y="49" width="50" height="6" rx="3" fill="currentColor" opacity="0.45"/>
+                </svg>
+              </span>
+              <span class="bell-title">กดเรียกทนาย</span>
+              <span class="bell-sub">แตะปุ่มเดียวเพื่อส่งแจ้งเตือน</span>
+            </button>
+          </div>
+
+          <div id="callerStatusCard" class="caller-status-card" hidden>
+            <div class="caller-status-head">
+              <span id="callerStatusBadge" class="badge">กำลังเรียก</span>
+              <span id="callerStatusTime" class="muted-time"></span>
+            </div>
+            <p id="callerStatusText" class="caller-status-text"></p>
+          </div>
+
+          <div class="caller-options-card">
+            <div class="option-group">
+              <span class="option-label">ใครเป็นคนเรียก (ไม่บังคับ)</span>
+              <div class="chip-row" id="callerWhoChips">
+                <button type="button" class="chip is-selected" data-who="พ่อ">พ่อ</button>
+                <button type="button" class="chip" data-who="แม่">แม่</button>
+                <button type="button" class="chip" data-who="ครอบครัว">ครอบครัว</button>
+              </div>
+            </div>
+
+            <div class="option-group">
+              <span class="option-label">เรื่องที่เรียก (แตะเลือกหรือพิมพ์เพิ่มได้)</span>
+              <div class="chip-row" id="quickMsgChips">
+                <button type="button" class="chip" data-msg="มาช่วยดูหน่อย">มาช่วยดูหน่อย</button>
+                <button type="button" class="chip" data-msg="เรื่องมือถือ / คอม">เรื่องมือถือ / คอม</button>
+                <button type="button" class="chip" data-msg="ด่วนเลย">ด่วนเลย</button>
+              </div>
+              <input
+                type="text"
+                id="callerNoteInput"
+                class="text-input"
+                maxlength="140"
+                placeholder="พิมพ์ข้อความสั้นๆ (หรือไม่ใส่ก็ได้)..."
+                autocomplete="off"
+              >
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- RECEIVER VIEW -->
+      <section id="receiverView" class="view-section" aria-label="หน้าฝั่งทนายรับแจ้งเตือน" hidden>
+        <!-- Active Incoming Call Banner -->
+        <article id="incomingCallCard" class="card incoming-card" hidden>
+          <div class="incoming-header">
+            <span class="incoming-pill">🔔 มีคนกดเรียกทนาย!</span>
+            <span id="incomingElapsed" class="incoming-elapsed">เมื่อสักครู่</span>
+          </div>
+          <h2 id="incomingCallerTitle" class="incoming-title">พ่อ กดเรียกคุณอยู่</h2>
+          <p id="incomingMessage" class="incoming-msg" hidden></p>
+          <div class="incoming-actions">
+            <button type="button" id="ackBtn" class="btn btn-emerald btn-lg">
+              รับทราบ — กำลังไป!
+            </button>
+            <button type="button" id="ackLaterBtn" class="btn btn-secondary">
+              รอสักครู่ 2 นาที
+            </button>
+            <button type="button" id="muteRingBtn" class="btn btn-ghost">
+              ปิดเสียงรอบนี้
+            </button>
+          </div>
+        </article>
+
+        <!-- This Device Settings -->
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">การรับแจ้งเตือนบนเครื่องนี้</h2>
+              <p class="card-subtitle">เปิดรับไว้ได้ทั้งคอม มือถือ และ iPad พร้อมกัน</p>
+            </div>
+            <div class="pill-stack">
+              <span id="sseStatusPill" class="mini-pill is-warn">กำลังเชื่อมต่อ</span>
+              <span id="pushStatusPill" class="mini-pill">ยังไม่ได้สมัครแจ้งเตือน</span>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <label for="deviceNameInput" class="field-label">ชื่อเรียกเครื่องนี้</label>
+            <input
+              type="text"
+              id="deviceNameInput"
+              class="text-input"
+              maxlength="60"
+              placeholder="เช่น คอมห้องทำงาน, iPad, มือถือ"
+            >
+          </div>
+
+          <div class="action-row">
+            <button type="button" id="togglePushBtn" class="btn btn-brass">
+              เปิดรับแจ้งเตือนเครื่องนี้
+            </button>
+            <button type="button" id="testRingBtn" class="btn btn-secondary">
+              ทดสอบกริ่ง
+            </button>
+          </div>
+
+          <div id="iosHintBox" class="hint-box" hidden>
+            <strong>สำหรับ iPhone / iPad:</strong> แตะปุ่ม <em>แชร์</em> ของ Safari แล้วเลือก
+            <strong>“เพิ่มไปยังหน้าจอโฮม”</strong> จากนั้นเปิดแอปจากไอคอนบนหน้าจอโฮมเพื่อรับแจ้งเตือนแบบพื้นหลัง
+          </div>
+
+          <div id="insecureHintBox" class="hint-box" hidden>
+            <strong>หมายเหตุการเปิดผ่านลิงก์ http:// (LAN):</strong> เสียงกริ่งและแจ้งเตือนหน้าจอทำงานได้ทันทีขณะเปิดหน้าเว็บนี้ไว้
+            หากต้องการให้เด้งแจ้งเตือนขณะปิดหน้าจอ/พับจอทุกเครื่อง แนะนำให้เปิดผ่าน HTTPS (ดูวิธีในไฟล์ README)
+          </div>
+
+          <div class="toggle-grid">
+            <label class="toggle-item">
+              <input type="checkbox" id="soundToggle" checked>
+              <span>เปิดเสียงกริ่งในหน้าเว็บ</span>
+            </label>
+            <label class="toggle-item" id="wakeLockRow" hidden>
+              <input type="checkbox" id="wakeLockToggle">
+              <span>เปิดหน้าจอค้างไว้ (Wake Lock)</span>
+            </label>
+          </div>
+        </article>
+
+        <!-- Subscribed Devices -->
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">เครื่องที่รับแจ้งเตือนทั้งหมด</h2>
+              <p class="card-subtitle">ทุกเครื่องในรายการนี้จะเด้งแจ้งเตือนพร้อมกันเมื่อมีการกดเรียก</p>
+            </div>
+            <span id="deviceCountBadge" class="count-badge">0 เครื่อง</span>
+          </div>
+          <ul id="devicesList" class="item-list"></ul>
+          <p id="devicesEmpty" class="empty-state">
+            ยังไม่มีเครื่องที่สมัครรับแจ้งเตือนแบบพื้นหลัง — กด “เปิดรับแจ้งเตือนเครื่องนี้” ด้านบนได้เลย
+          </p>
+        </article>
+
+        <!-- Call History -->
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">ประวัติการเรียกล่าสุด</h2>
+              <p class="card-subtitle">บันทึกการกดเรียกและการตอบรับล่าสุด</p>
+            </div>
+            <button type="button" id="clearHistoryBtn" class="btn btn-ghost btn-sm">
+              ล้างประวัติ
+            </button>
+          </div>
+          <ul id="historyList" class="item-list"></ul>
+          <p id="historyEmpty" class="empty-state">ยังไม่มีประวัติการกดเรียก</p>
+        </article>
+      </section>
+    </main>
+  </div>
+
+  <!-- SHARE / QR MODAL -->
+  <div id="shareModal" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="shareModalTitle">
+      <div class="modal-header">
+        <h2 id="shareModalTitle" class="card-title">แชร์ลิงก์และ QR Code</h2>
+        <button type="button" id="closeShareBtn" class="btn btn-ghost btn-sm" aria-label="ปิดหน้าต่าง">ปิด</button>
+      </div>
+
+      <div class="option-group">
+        <span class="option-label">เลือกลิงก์ที่จะแชร์</span>
+        <div class="chip-row" id="shareModeChips">
+          <button type="button" class="chip is-selected" data-share-mode="caller">หน้ากดเรียก (ให้พ่อ/แม่)</button>
+          <button type="button" class="chip" data-share-mode="receiver">ฝั่งทนาย (สำหรับเครื่องอื่นของเรา)</button>
+        </div>
+      </div>
+
+      <div id="shareHostGroup" class="option-group" hidden>
+        <span class="option-label">เลือกที่อยู่เครือข่าย (Wi-Fi เดียวกัน)</span>
+        <select id="shareHostSelect" class="text-input"></select>
+      </div>
+
+      <div class="qr-box">
+        <img id="qrImage" alt="QR Code สำหรับสแกนเปิดแอป" width="200" height="200">
+      </div>
+
+      <div class="copy-row">
+        <input type="text" id="shareUrlInput" class="text-input" readonly>
+        <button type="button" id="copyShareBtn" class="btn btn-brass">คัดลอก</button>
+      </div>
+      <p id="copyFeedback" class="copy-feedback" hidden>คัดลอกลิงก์แล้ว</p>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
