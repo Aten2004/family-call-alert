@@ -45,12 +45,16 @@
 
 หากต้องการให้เด้งแจ้งเตือนเข้ามือถือและ iPad ขณะล็อกหน้าจอได้ด้วย มี 2 วิธีที่ง่ายที่สุด:
 
-1. **เปิดผ่าน Cloudflare Quick Tunnel (รันในคอมที่บ้านได้เลย ไม่ต้องเช่าเซิร์ฟเวอร์)**
+1. **Deploy บน Vercel + เชื่อม Upstash Redis (แนะนำ — ฟรี + ได้ HTTPS อัตโนมัติ)**
+   - Push โค้ดขึ้น GitHub แล้ว Import โปรเจกต์เข้า Vercel (ระบบจะใช้ `vercel.json` และ `api/index.js` ให้อัตโนมัติ)
+   - เข้าหน้าโปรเจกต์บน Vercel -> แท็บ **Storage** -> กดสร้าง/เชื่อมต่อ **Upstash for Redis** (แพ็กเกจ Free) แล้วกด **Connect to Project** (Vercel จะใส่ตัวแปร `UPSTASH_REDIS_REST_URL` และ `UPSTASH_REDIS_REST_TOKEN` หรือ `KV_REST_API_*` ให้เอง)
+   - กด **Redeploy** 1 ครั้งเพื่อให้ตัวแปรเริ่มทำงาน — จากนั้นรายชื่ออุปกรณ์, คีย์ VAPID และประวัติการเรียกจะถูกเก็บถาวรใน Redis พร้อมใช้งานได้ทั้งคอม มือถือ และ iPad ทันที
+2. **เปิดผ่าน Cloudflare Quick Tunnel (กรณีรันในคอมที่บ้าน)**
    ```bash
    cloudflared tunnel --url http://localhost:3000
    ```
    จะได้ลิงก์ `https://....trycloudflare.com` สำหรับเปิดบนมือถือ/iPad และกด **“เปิดรับแจ้งเตือนเครื่องนี้”** ได้ทันที
-2. **นำไปวางบนโฮสติ้ง HTTPS ฟรี** เช่น Render, Railway หรือ Fly.io โดยใช้คำสั่ง `npm start` (รองรับพอร์ตจาก `process.env.PORT`)
+3. **โฮสต์ Node Server อื่นๆ** เช่น Render, Railway หรือ Fly.io โดยใช้คำสั่ง `npm start` (รองรับพอร์ตจาก `process.env.PORT`)
 
 > **หมายเหตุสำหรับ iPhone / iPad (iOS 16.4+):**  
 > ต้องเปิดเว็บด้วย Safari แล้วกดปุ่ม **แชร์ (Share) -> เพิ่มไปยังหน้าจอโฮม (Add to Home Screen)** จากนั้นเปิดแอปจากไอคอนบนหน้าจอโฮมจึงจะกดเปิดรับแจ้งเตือนแบบพื้นหลังได้

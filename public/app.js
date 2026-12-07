@@ -66,6 +66,12 @@
     swRegistration: null,
     sseConnected: false,
     eventSource: null,
+    realtimeMode: 'sse',
+    storageMode: 'file',
+    knownRingingIds: new Set(),
+    knownAckedIds: new Set(),
+    hasLoadedInitialState: false,
+    pollTimer: null,
     ringMutedForCallId: null,
     repeatTimer: null,
     wakeLock: null,
@@ -103,6 +109,7 @@
     togglePushBtn: document.getElementById('togglePushBtn'),
     testRingBtn: document.getElementById('testRingBtn'),
     iosHintBox: document.getElementById('iosHintBox'),
+    storageHintBox: document.getElementById('storageHintBox'),
     insecureHintBox: document.getElementById('insecureHintBox'),
     soundToggle: document.getElementById('soundToggle'),
     wakeLockRow: document.getElementById('wakeLockRow'),
@@ -281,7 +288,7 @@
     window.history.replaceState({}, '', url.toString());
 
     renderRole();
-    connectSse();
+    startRealtime();
   }
 
   function renderRole() {
@@ -371,7 +378,7 @@
 
     // Connection & push pills
     if (state.sseConnected) {
-      el.sseStatusPill.textContent = 'เชื่อมต่อสดแล้ว';
+      el.sseStatusPill.textContent = state.realtimeMode === 'poll' ? 'เชื่อมต่อแล้ว' : 'เชื่อมต่อสดแล้ว';
       el.sseStatusPill.className = 'mini-pill is-ok';
     } else {
       el.sseStatusPill.textContent = 'กำลังเชื่อมต่อใหม่...';
@@ -406,6 +413,7 @@
 
     // Contextual hints
     el.iosHintBox.hidden = !(platformInfo.isIOS && !isStandaloneMode());
+    el.storageHintBox.hidden = state.storageMode !== 'tmp';
     el.insecureHintBox.hidden = window.isSecureContext;
 
     // Devices list
@@ -540,15 +548,108 @@
     }, 3200);
   }
 
-  // SSE Connection
+  // Realtime Sync (SSE for local/Node servers, Smart Polling for Vercel Serverless)
   let sseReconnectTimer = null;
 
-  function connectSse() {
+  function stopPolling() {
+    if (state.pollTimer) {
+      clearTimeout(state.pollTimer);
+      state.pollTimer = null;
+    }
+  }
+
+  function stopSse() {
+    clearTimeout(sseReconnectTimer);
     if (state.eventSource) {
       state.eventSource.close();
       state.eventSource = null;
     }
-    clearTimeout(sseReconnectTimer);
+  }
+
+  async function fetchStateSnapshot() {
+    const qs = new URLSearchParams({
+      role: state.role,
+      deviceId: state.deviceId,
+      deviceName: state.deviceName,
+    });
+    try {
+      const res = await fetch(`/api/state?${qs.toString()}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+
+      const nextCalls = Array.isArray(data.calls) ? data.calls : [];
+      if (state.hasLoadedInitialState) {
+        const newRinging = nextCalls.find(
+          (c) => c.status === 'ringing' && !state.knownRingingIds.has(c.id)
+        );
+        if (newRinging) {
+          state.ringMutedForCallId = null;
+          if (state.role === 'receiver') {
+            triggerIncomingAlert(newRinging);
+          }
+        }
+
+        if (
+          state.role === 'caller' &&
+          state.lastCallerCallId &&
+          !state.knownAckedIds.has(state.lastCallerCallId)
+        ) {
+          const acked = nextCalls.find(
+            (c) => c.id === state.lastCallerCallId && c.status === 'acknowledged'
+          );
+          if (acked) {
+            playAckSound();
+          }
+        }
+      }
+
+      nextCalls.forEach((c) => {
+        if (c.status === 'ringing') state.knownRingingIds.add(c.id);
+        if (c.status === 'acknowledged') state.knownAckedIds.add(c.id);
+      });
+      state.hasLoadedInitialState = true;
+
+      state.sseConnected = true;
+      state.devices = data.devices || [];
+      state.calls = nextCalls;
+      state.onlineDeviceIds = data.onlineDeviceIds || [];
+      state.onlineReceiversCount = data.onlineReceiversCount || 0;
+      if (data.storageMode) state.storageMode = data.storageMode;
+      renderAll();
+    } catch {
+      state.sseConnected = false;
+      renderReceiverSection();
+    }
+  }
+
+  function scheduleNextPoll() {
+    stopPolling();
+    if (state.realtimeMode !== 'poll') return;
+    const delay = document.hidden ? 10000 : 2500;
+    state.pollTimer = setTimeout(async () => {
+      await fetchStateSnapshot();
+      scheduleNextPoll();
+    }, delay);
+  }
+
+  async function startPolling() {
+    stopSse();
+    stopPolling();
+    await fetchStateSnapshot();
+    scheduleNextPoll();
+  }
+
+  function startRealtime() {
+    if (state.realtimeMode === 'poll') {
+      startPolling();
+    } else {
+      connectSse();
+    }
+  }
+
+  function connectSse() {
+    stopPolling();
+    stopSse();
 
     const qs = new URLSearchParams({
       role: state.role,
@@ -636,9 +737,11 @@
       state.devices = cfg.devices || [];
       state.onlineDeviceIds = cfg.onlineDeviceIds || [];
       state.onlineReceiversCount = cfg.onlineReceiversCount || 0;
+      if (cfg.realtimeMode) state.realtimeMode = cfg.realtimeMode;
+      if (cfg.storageMode) state.storageMode = cfg.storageMode;
       renderAll();
     } catch {
-      // Initial SSE will also populate
+      // Initial SSE or polling will retry
     }
   }
 
@@ -669,6 +772,9 @@
         el.callerNoteInput.value = '';
         el.quickMsgChips.querySelectorAll('.chip').forEach((c) => c.classList.remove('is-selected'));
         showToast('ส่งเสียงเรียกทนายแล้ว!');
+        if (state.realtimeMode === 'poll') {
+          fetchStateSnapshot();
+        }
       }
     } catch {
       showToast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาลองใหม่');
@@ -697,6 +803,9 @@
       if (res.ok) {
         playAckSound();
         showToast('ตอบรับแล้ว');
+        if (state.realtimeMode === 'poll') {
+          fetchStateSnapshot();
+        }
       }
     } catch {
       showToast('ตอบรับไม่สำเร็จ กรุณาลองใหม่');
@@ -782,6 +891,9 @@
       await syncSubscriptionToServer(sub);
       renderReceiverSection();
       showToast('เปิดรับแจ้งเตือนบนเครื่องนี้เรียบร้อยแล้ว!');
+      if (state.realtimeMode === 'poll') {
+        fetchStateSnapshot();
+      }
     } catch (err) {
       showToast('สมัครรับแจ้งเตือนไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
     }
@@ -798,6 +910,9 @@
       });
       renderReceiverSection();
       showToast('ปิดรับแจ้งเตือนพื้นหลังสำหรับเครื่องนี้แล้ว');
+      if (state.realtimeMode === 'poll') {
+        fetchStateSnapshot();
+      }
     } catch {
       showToast('ปิดการแจ้งเตือนไม่สำเร็จ');
     }
@@ -813,6 +928,9 @@
         method: 'DELETE',
       });
       showToast(`ลบ "${dev.deviceName}" ออกแล้ว`);
+      if (state.realtimeMode === 'poll') {
+        fetchStateSnapshot();
+      }
     } catch {
       showToast('ลบอุปกรณ์ไม่สำเร็จ');
     }
@@ -952,7 +1070,7 @@
       await syncSubscriptionToServer(state.pushSubscription);
     }
     if (state.role === 'receiver') {
-      connectSse();
+      startRealtime();
     }
   });
 
@@ -983,6 +1101,9 @@
     try {
       await fetch('/api/calls/clear', { method: 'POST' });
       showToast('ล้างประวัติเรียบร้อย');
+      if (state.realtimeMode === 'poll') {
+        fetchStateSnapshot();
+      }
     } catch {
       showToast('ล้างประวัติไม่สำเร็จ');
     }
@@ -1030,10 +1151,18 @@
     }
   }, 5000);
 
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && state.realtimeMode === 'poll') {
+      fetchStateSnapshot().then(() => scheduleNextPoll());
+    }
+  });
+
   // Boot
-  renderRole();
-  renderAll();
-  loadConfig();
-  initServiceWorker();
-  connectSse();
+  (async () => {
+    renderRole();
+    renderAll();
+    await loadConfig();
+    initServiceWorker();
+    startRealtime();
+  })();
 })();
